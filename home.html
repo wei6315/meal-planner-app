@@ -264,6 +264,9 @@ button:disabled{opacity:.45}
 .lgsplit{display:flex;gap:22px;margin-top:10px;font-size:15px}
 .lgsplit span{color:var(--sub);letter-spacing:.08em}
 .lgsplit b{font-weight:400;color:var(--ink);font-family:var(--serif);margin-left:6px}
+.lgrow .a.neg{color:#6b7f5a}
+.lgchk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--sub);margin:-2px 0 14px}
+.lgchk input{width:18px;height:18px}
 .lgcat{margin:14px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .lgcat .l span:first-child::after{content:'›';margin-left:6px;color:var(--sub)}
 #lgCatSheet .sh h2{font-size:17px;font-weight:400;letter-spacing:.2em}
@@ -627,6 +630,7 @@ select.inp{border-radius:0;-webkit-appearance:none;appearance:none}
   <div class="sbody">
     <div class="grp" id="lgKindW"><span class="lab">類型</span><div id="lgKindSeg" class="seg"></div></div>
     <div class="grp"><label class="lab" for="lgAmount">金額</label><input id="lgAmount" class="inp" type="number" inputmode="numeric" min="1" placeholder="0"></div>
+    <label class="lgchk" id="lgRefundW" hidden><input type="checkbox" id="lgRefund">刷退（退款，金額記成負數、抵掉支出）</label>
     <div class="grp"><label class="lab" for="lgItem">項目</label><input id="lgItem" class="inp" maxlength="40" autocomplete="off" placeholder="例：午餐、全聯"></div>
     <div class="grp" id="lgCatW"><span class="lab">分類</span><div id="lgCatSeg" class="seg"></div></div>
     <div class="grp" id="lgPayW"><span class="lab">付款方式</span><div id="lgPaySeg" class="seg"></div></div>
@@ -1992,7 +1996,7 @@ async function todoSave(){
 }
 let lastTouch = 0;
 /* ---------- 自動檢查新版：開啟／回到前景時比對網站上的版本號，不同就自動重新載入（每次改版我會更新這個編號）---------- */
-const APP_BUILD = '20261117-0730';
+const APP_BUILD = '20261127-1400';
 try { document.getElementById('verTag').textContent = '版本 ' + APP_BUILD; } catch (e) {}
 window.addEventListener('error', ev => { try { toast('程式錯誤：' + (ev.message || '') + ' @' + (ev.lineno || ''), true); } catch (e) {} });
 async function checkUpdate(){
@@ -2341,7 +2345,7 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
   let pin = ''; try { pin = localStorage.getItem('ledger_pin') || ''; } catch (e) {}
   const todayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
   let month = todayStr().slice(0, 7), D = null, editing = null, rowMap = new Map(), mode = 'month', year = todayStr().slice(0, 4);
-  const money = n => '$' + Number(n).toLocaleString('en-US');
+  const money = n => (Number(n) < 0 ? '-' : '') + '$' + Math.abs(Number(n)).toLocaleString('en-US');
   const shiftM = (m, d) => { const [y, mo] = m.split('-').map(Number); const t = new Date(Date.UTC(y, mo - 1 + d, 1)); return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1); };
 
   async function api(action, body){
@@ -2376,10 +2380,11 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     const byCat = new Map();
     exp.forEach(r => byCat.set(r.category_id, (byCat.get(r.category_id) || 0) + r.amount));
     let ch = '<div class="h2">分類</div>';
+    const base = [...byCat.values()].reduce((s, v) => s + (v > 0 ? v : 0), 0); // 百分比以「正數分類合計」為基準；刷退讓某分類變負時不會出現怪百分比
     [...byCat.entries()].sort((a, b) => b[1] - a[1]).forEach(([id, v]) => {
-      const c = catById.get(id), pct = total ? Math.round(v / total * 100) : 0;
+      const c = catById.get(id), pct = v > 0 && base > 0 ? Math.round(v / base * 100) : 0;
       ch += `<div class="lgcat" data-cat="${esc(String(id))}" role="button" tabindex="0"><div class="l"><span>${c ? esc(c.name) : '未分類'}</span><span>${money(v)}　${pct}%</span></div>` +
-        `<div class="lgtrack"><i style="width:${pct}%;background:${c ? c.color : '#bbb'}"></i></div></div>`;
+        `<div class="lgtrack"><i style="width:${Math.max(0, pct)}%;background:${c ? c.color : '#bbb'}"></i></div></div>`;
     });
     return byCat.size ? ch : '';
   }
@@ -2404,7 +2409,7 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     let mh = '<div class="h2">每月支出</div>';
     per.forEach((v, i) => {
       const cur = year === nowY && i + 1 === nowM;
-      mh += `<button type="button" class="lgmo${cur ? ' cur' : ''}" data-m="${i + 1}"><span class="n">${i + 1} 月</span><span class="b"><i style="width:${Math.round(v / max * 100)}%"></i></span><span class="v">${v ? money(v) : '–'}</span></button>`;
+      mh += `<button type="button" class="lgmo${cur ? ' cur' : ''}" data-m="${i + 1}"><span class="n">${i + 1} 月</span><span class="b"><i style="width:${Math.max(0, Math.round(v / max * 100))}%"></i></span><span class="v">${v ? money(v) : '–'}</span></button>`;
     });
     $('lgYear').innerHTML = mh;
     $('lgCats').innerHTML = catsHtml(exp, total, catById, memById);
@@ -2422,7 +2427,7 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     $('lgCatSub').textContent = `${list.length} 筆` + (payF ? ' ・ ' + payF : '');
     $('lgCatList').innerHTML = list.length ? list.map(r => {
       const meta = [`${+r.spent_on.slice(5, 7)}/${+r.spent_on.slice(8, 10)}（${WD[new Date(r.spent_on + 'T00:00:00Z').getUTCDay()]}）`, r.pay_method, r.note].filter(Boolean).join(' ・ ');
-      return `<button type="button" class="lgrow" data-id="${r.id}"><i class="mk" style="background:${c ? c.color : '#ccc'}"></i><span class="mid"><div class="t">${esc(r.item)}</div><div class="m">${esc(meta)}</div></span><span class="a">${money(r.amount)}</span></button>`;
+      return `<button type="button" class="lgrow" data-id="${r.id}"><i class="mk" style="background:${c ? c.color : '#ccc'}"></i><span class="mid"><div class="t">${esc(r.item)}</div><div class="m">${esc(meta)}</div></span><span class="a${r.amount < 0 ? ' neg' : ''}">${money(r.amount)}</span></button>`;
     }).join('') : '<p class="empty">沒有帳目</p>';
   }
   function openCat(key){ catKey = key; if (!$('lgCatSheet').open) $('lgCatSheet').showModal(); refreshCat(); }
@@ -2456,7 +2461,7 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
         const meta = [c ? c.name : '未分類', r.pay_method, r.note].filter(Boolean).join(' ・ ');
         out += `<button type="button" class="lgrow" data-id="${r.id}"><i class="mk" style="background:${c ? c.color : '#ccc'}"></i>` +
           `<span class="mid"><div class="t">${esc(r.item)}</div><div class="m">${esc(meta)}</div></span>` +
-          `<span class="a">${r.kind === 'income' ? '+' : ''}${money(r.amount)}</span></button>`;
+          `<span class="a${r.amount < 0 ? ' neg' : ''}">${r.kind === 'income' ? '+' : ''}${money(r.amount)}</span></button>`;
       });
     }
     $('lgList').innerHTML = out;
@@ -2486,6 +2491,8 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     $('lgKindSeg').innerHTML = segHtml([['expense', '支出'], ['income', '收入']], lgKindV, 'data-k');
     $('lgCatSeg').innerHTML = segHtml([['', '未分類']].concat(D.cats.filter(c => c.kind === lgKindV).map(c => [c.id, c.name])), lgCatV === null ? '' : lgCatV, 'data-c');
     $('lgPayW').hidden = lgKindV === 'income';
+    $('lgRefundW').hidden = lgKindV === 'income' || mode === 'bills';
+    if (lgKindV === 'income') $('lgRefund').checked = false;
     $('lgPaySeg').innerHTML = segHtml([['現金', '現金'], ['信用卡', '信用卡']], lgPayV, 'data-p');
   }
   function openSheet(r){
@@ -2496,6 +2503,7 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     $('lgCatW').hidden = mode === 'bills'; if (mode === 'bills') $('lgPayW').hidden = true;
     if (mode === 'bills') $('lgSheetTitle').textContent = r ? '編輯繳費' : '新增繳費';
     $('lgItem').placeholder = mode === 'bills' ? '例：富邦、電費、保險' : '例：午餐、全聯';
+    $('lgRefundW').hidden = true; $('lgRefund').checked = false;
     if (mode === 'bills'){
       $('lgItem').value = r ? r.item : ''; $('lgAmount').value = r ? r.amount : '';
       $('lgDate').value = r ? r.paid_on : todayStr(); $('lgNote').value = r && r.note ? r.note : '';
@@ -2506,7 +2514,8 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
     let last = null; try { last = localStorage.getItem('ledger_pay'); } catch (e) {}
     lgPayV = r ? (r.pay_method || '') : (last === '信用卡' ? '信用卡' : '現金');
     $('lgItem').value = r ? r.item : '';
-    $('lgAmount').value = r ? r.amount : '';
+    $('lgAmount').value = r ? Math.abs(r.amount) : '';
+    $('lgRefund').checked = !!(r && r.amount < 0);
     $('lgDate').value = r ? r.spent_on : todayStr();
     $('lgNote').value = r && r.note ? r.note : '';
     drawSegs();
@@ -2515,9 +2524,10 @@ setInterval(rollDay, 60000);   // app 一直開著時，跨過午夜也會更新
   const closeLg = () => { if ($('lgSheet').open) $('lgSheet').close(); editing = null; };
 
   async function save(){
-    const item = $('lgItem').value.trim(), amount = parseInt($('lgAmount').value, 10);
+    const item = $('lgItem').value.trim(); let amount = parseInt($('lgAmount').value, 10);
     if (!item){ $('lgErr').textContent = '請輸入項目'; return; }
     if (!(amount > 0)){ $('lgErr').textContent = '請輸入金額'; return; }
+    if (mode !== 'bills' && lgKindV === 'expense' && $('lgRefund').checked) amount = -amount; // 刷退＝負支出
     if (mode === 'bills'){
       const b = { item, amount, paid_on: $('lgDate').value || todayStr(), note: $('lgNote').value.trim() || null };
       $('lgSave').disabled = true;
