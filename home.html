@@ -1258,12 +1258,39 @@ async function saveEv(){
   if (en && !st){ $('evErr').textContent = '有結束時間時，請填開始時間'; return; }
   if (en && en <= st){ $('evErr').textContent = '結束時間要晚於開始時間'; return; }
   const row = { title, event_date: date, start_time: st, end_time: en, members: EV_MEM.filter(m => evSel.has(m)) };
+  // 改時間時：之後還有同名同時間的行程（例如每週的游泳課）→ 問要只改這一筆，還是之後全部一起改
+  let laterIds = [];
+  if (evEditing && ((evEditing.start_time || '').slice(0, 5) !== (st || '') || (evEditing.end_time || '').slice(0, 5) !== (en || ''))){
+    const e = evEditing;
+    let q = db.from('events').select('id,event_date').eq('title', e.title).gt('event_date', e.event_date).order('event_date');
+    q = e.start_time ? q.eq('start_time', e.start_time) : q.is('start_time', null);
+    const later = (await q).data || [];
+    if (later.length){
+      const tl = (a, b) => (a ? a.slice(0, 5) : '全天') + (b ? '–' + b.slice(0, 5) : '');
+      const mode = await new Promise(res => {
+        let c = '';
+        openPick('要連之後的一起改嗎？',
+          `<p class="askmsg">${esc(md(e.event_date) + '　' + e.title)}\n時間 ${esc(tl(e.start_time, e.end_time))} → ${esc(tl(st, en))}\n之後還有 ${later.length} 筆同名行程（${esc(md(later[0].event_date))} – ${esc(md(later[later.length - 1].event_date))}）</p>` +
+          `<button type="button" class="okbtn" data-m="one">只改這一筆</button>` +
+          `<button type="button" class="okbtn" data-m="after">這筆起全部都改（共 ${later.length + 1} 筆）</button>`,
+          b => { c = b.dataset.m || ''; closePick(); });
+        const onClose = () => { if ($('pick').open) return; $('pick').removeEventListener('close', onClose); res(c); };
+        $('pick').addEventListener('close', onClose);
+      });
+      if (!mode) return; // 沒選就關掉＝不儲存，留在編輯畫面
+      if (mode === 'after') laterIds = later.map(x => x.id);
+    }
+  }
   $('evSave').disabled = true;
   const r = evEditing ? await db.from('events').update(row).eq('id', evEditing.id)
                       : await db.from('events').insert({ ...row, source: '手動' });
+  let r2 = null;
+  if (!r.error && laterIds.length) r2 = await db.from('events').update({ start_time: st, end_time: en }).in('id', laterIds); // 之後的只改時間，日期、標題不動
   $('evSave').disabled = false;
   if (r.error){ $('evErr').textContent = '儲存失敗：' + r.error.message; return; }
+  if (r2 && r2.error){ $('evErr').textContent = '這筆已改，但之後的行程修改失敗：' + r2.error.message; return; }
   closeEv(); await refreshEv();
+  if (laterIds.length) toast(`已修改 ${laterIds.length + 1} 筆`);
 }
 async function delEv(){
   if (!evEditing) return;
@@ -1996,7 +2023,7 @@ async function todoSave(){
 }
 let lastTouch = 0;
 /* ---------- 自動檢查新版：開啟／回到前景時比對網站上的版本號，不同就自動重新載入（每次改版我會更新這個編號）---------- */
-const APP_BUILD = '20261127-1400';
+const APP_BUILD = '20261201-1240';
 try { document.getElementById('verTag').textContent = '版本 ' + APP_BUILD; } catch (e) {}
 window.addEventListener('error', ev => { try { toast('程式錯誤：' + (ev.message || '') + ' @' + (ev.lineno || ''), true); } catch (e) {} });
 async function checkUpdate(){
